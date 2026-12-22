@@ -83,6 +83,25 @@ test('public dashboard and repository board show generic data without console lo
     await expect(page.locator('#tab-issues .bcard[data-id="issue:7"]')).toBeVisible();
     expect(boardDataRequests.some(u => /\/data\/board\.json\?v=/.test(u))).toBe(true);
     expect(boardDataRequests.some(u => u.includes('/data/details.json'))).toBe(false);
+    // Status columns share the board width instead of a fixed 290px: on desktop every column
+    // takes (board width - gaps) / columns, and on a narrow viewport only the board scrolls.
+    const board = page.locator('#tab-issues .board');
+    const boardLayout = () => board.evaluate((el) => {
+      const gap = parseFloat(getComputedStyle(el).columnGap) || 0;
+      const columns = [...el.querySelectorAll(':scope > .bcol')].map((col) => col.getBoundingClientRect().width);
+      return { clientWidth: el.clientWidth, scrollWidth: el.scrollWidth, gap, columns };
+    });
+    const desktop = await boardLayout();
+    expect(desktop.columns.length).toBeGreaterThan(0);
+    expect(desktop.scrollWidth).toBeLessThanOrEqual(desktop.clientWidth);
+    const shared = (desktop.clientWidth - desktop.gap * (desktop.columns.length - 1)) / desktop.columns.length;
+    for (const width of desktop.columns) expect(Math.abs(width - shared)).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await nextFrames(page, 2);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), { message: 'issues-board-390' }).toBe(true);
+    await expect.poll(() => board.evaluate((el) => el.scrollWidth > el.clientWidth), { message: 'issues-board-390-scroll' }).toBe(true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await nextFrames(page, 2);
     await page.locator('#tab-issues .bcard[data-id="issue:7"] [data-open="issue:7"]').click();
     await expect(page.locator('#drawer')).toContainText('Lazy detail drawer markdown body');
     expect(boardDataRequests.some(u => /\/data\/details\.json\?v=/.test(u))).toBe(true);
